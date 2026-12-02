@@ -142,7 +142,23 @@ async function submit(page, workspace, title) {
   await page.locator('input[name="organizationId"]').fill(workspace.organizationId);
   await page.locator('input[name="documentId"]').fill(workspace.documentId);
   await page.locator('input[name="title"]').fill(title);
+
+  const actionResponsePromise = page.waitForResponse(
+    (response) => {
+      const request = response.request();
+      return request.method() === 'POST' && Boolean(request.headers()['next-action']);
+    },
+    { timeout: 30_000 },
+  );
+
   await page.getByRole('button', { name: 'Update document' }).click({ timeout: 60_000 });
+  const actionResponse = await actionResponsePromise;
+  assert.equal(
+    actionResponse.status(),
+    200,
+    `Server Action returned HTTP ${actionResponse.status()}: ${await actionResponse.text()}`,
+  );
+  await actionResponse.finished();
 }
 
 async function readTitle(documentId) {
@@ -154,6 +170,10 @@ async function testBasicAuthorization() {
   const editor = await signUp('Editor');
   const editorWorkspace = await seedWorkspace(editor.userId, 'editor', 'editor');
   await submit(editor.page, editorWorkspace, 'Updated by editor');
+  await waitFor(
+    'editor document update committed',
+    async () => (await readTitle(editorWorkspace.documentId)) === 'Updated by editor',
+  );
   assert.equal(await readTitle(editorWorkspace.documentId), 'Updated by editor');
 
   // An authenticated user cannot pair a foreign tenant ID with a foreign document.
