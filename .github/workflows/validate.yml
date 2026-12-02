@@ -1,0 +1,137 @@
+name: Secure Server Actions reference validation
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: secure-server-actions-reference-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Next.js, TypeScript, Better Auth, PostgreSQL
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.2-noble
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: postgres:18.7
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: secure_actions
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d secure_actions"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgres://postgres:postgres@postgres:5432/secure_actions
+      BETTER_AUTH_SECRET: secure-actions-validation-secret-2026-12-02-long-enough-for-better-auth
+      BETTER_AUTH_URL: http://127.0.0.1:3000
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Run authorization unit tests
+        shell: bash
+        run: |
+          set -o pipefail
+          npm test 2>&1 | tee authorization-tests.log
+
+      - name: Check JavaScript syntax
+        shell: bash
+        run: |
+          set -o pipefail
+          npm run check:js 2>&1 | tee javascript-syntax.log
+
+      - name: Generate Better Auth schema
+        shell: bash
+        run: |
+          set -o pipefail
+          npm run auth:schema 2>&1 | tee better-auth-schema.log
+
+      - name: Generate Drizzle migrations
+        shell: bash
+        run: |
+          set -o pipefail
+          npm run db:generate 2>&1 | tee drizzle-generate.log
+
+      - name: Apply migrations to real PostgreSQL
+        shell: bash
+        run: |
+          set -o pipefail
+          npm run db:migrate 2>&1 | tee drizzle-migrate.log
+
+      - name: Run semantic TypeScript check
+        shell: bash
+        run: |
+          set -o pipefail
+          npm run typecheck 2>&1 | tee typecheck.log
+
+      - name: Build optimized Next.js production application
+        shell: bash
+        run: |
+          set -o pipefail
+          npm run build 2>&1 | tee next-build.log
+
+      - name: Verify preinstalled Playwright Chromium
+        run: |
+          node --input-type=module -e "import { chromium } from 'playwright'; const browser = await chromium.launch({ headless: true }); await browser.close();"
+
+      - name: Run Better Auth, Server Actions, and PostgreSQL concurrency tests
+        shell: bash
+        run: |
+          set -o pipefail
+          npm run test:postgres-e2e 2>&1 | tee postgres-next-e2e.log
+
+      - name: Persist lockfile and generated schema/migrations
+        if: always()
+        shell: bash
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json src/db/auth-schema.ts drizzle 2>/dev/null || true
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: persist validation lockfile and generated database artifacts" || true
+            git push origin HEAD:main || true
+          fi
+
+      - name: Upload validation logs and results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: secure-server-actions-validation-${{ github.run_id }}
+          if-no-files-found: warn
+          retention-days: 30
+          path: |
+            authorization-tests.log
+            javascript-syntax.log
+            better-auth-schema.log
+            drizzle-generate.log
+            drizzle-migrate.log
+            typecheck.log
+            next-build.log
+            postgres-next-e2e.log
+            validation-results.json
+            /tmp/reference-project-files.txt
+            src/db/auth-schema.ts
+            drizzle/**

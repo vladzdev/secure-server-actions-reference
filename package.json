@@ -1,0 +1,40 @@
+{
+  "name": "secure-server-actions-reference",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.16.0"
+  },
+  "scripts": {
+    "test": "node --experimental-sqlite --test tests/*.test.mjs",
+    "check:js": "node --check src/server/update-document-command.mjs && node --check src/lib/auth/document-permissions.mjs && node --check tests/sqlite-repository.mjs && node --check tests/fixtures.mjs && node --check tests/update-document.test.mjs && node --check tests/document-permissions.test.mjs",
+    "dev": "next dev",
+    "build": "next build",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate",
+    "typecheck": "next typegen && tsc --noEmit",
+    "test:postgres-e2e": "node scripts/postgres-next-e2e.mjs",
+    "auth:schema": "auth generate --config src/lib/auth.ts --output src/db/auth-schema.ts --adapter drizzle --dialect postgresql --yes"
+  },
+  "dependencies": {
+    "@better-auth/drizzle-adapter": "1.7.29",
+    "better-auth": "1.7.29",
+    "drizzle-orm": "0.45.4",
+    "next": "16.4.6",
+    "pg": "8.23.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "server-only": "0.0.1",
+    "dotenv": "18.0.10"
+  },
+  "devDependencies": {
+    "@types/node": "^22.16.0",
+    "@types/pg": "8.23.1",
+    "typescript": "6.0.2",
+    "drizzle-kit": "0.31.11",
+    "playwright": "1.65.2",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "auth": "1.7.29"
+  }
+}
