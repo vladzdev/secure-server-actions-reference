@@ -102,18 +102,11 @@ jobs:
           set -o pipefail
           npm run test:postgres-e2e 2>&1 | tee postgres-next-e2e.log
 
-      - name: Persist lockfile and generated schema/migrations
-        if: always()
+      - name: Verify generated files are reproducible
         shell: bash
         run: |
-          cd "$GITHUB_WORKSPACE"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add package-lock.json src/db/auth-schema.ts drizzle 2>/dev/null || true
-          if ! git diff --cached --quiet; then
-            git commit -m "chore: persist validation lockfile and generated database artifacts" || true
-            git push origin HEAD:main || true
-          fi
+          git diff --check
+          git status --short
 
       - name: Upload validation logs and results
         if: always()
