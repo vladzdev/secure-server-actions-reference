@@ -48,7 +48,14 @@ try {
 
   assert.equal(index.rowCount, 1, 'membership uniqueness index must exist');
   assert.match(index.rows[0].indexdef, /UNIQUE INDEX/i);
-  process.stdout.write('Membership uniqueness constraint is installed.\n');
+  const titleConstraint = await pool.query(
+    `SELECT conname
+     FROM pg_constraint
+     WHERE conrelid = 'documents'::regclass
+       AND conname = 'documents_title_length_check'`,
+  );
+  assert.equal(titleConstraint.rowCount, 1, 'document title length constraint must exist');
+  process.stdout.write('Membership and document constraints are installed.\\n');
 } finally {
   await pool.end();
 }
