@@ -383,13 +383,13 @@ async function removeDeleteGate() {
 async function installRoleUpdateGate() {
   await controlPool.query(`
     CREATE OR REPLACE FUNCTION validation_hold_member_role_update()
-    RETURNS trigger LANGUAGE plpgsql AS $$$$
+    RETURNS trigger LANGUAGE plpgsql AS $$
     BEGIN
       PERFORM 1 FROM "member" WHERE id = OLD.id FOR UPDATE;
-      PERFORM pg_advisory_xact_lock($${roleLockKey[0]}, $${roleLockKey[1]});
+      PERFORM pg_advisory_xact_lock(${roleLockKey[0]}, ${roleLockKey[1]});
       RETURN NEW;
     END;
-    $$$$;
+    $$;
     DROP TRIGGER IF EXISTS validation_member_role_update_gate ON "member";
     CREATE TRIGGER validation_member_role_update_gate
       BEFORE UPDATE ON "member"
