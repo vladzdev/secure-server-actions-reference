@@ -203,6 +203,21 @@ async function readTitle(documentId) {
   return result.rows[0]?.title ?? null;
 }
 
+async function testMembershipUniquenessConstraint() {
+  const actor = await signUp('UniqueMembership');
+  const workspace = await seedWorkspace(actor.userId, 'editor', 'unique-membership');
+
+  await assert.rejects(
+    controlPool.query(
+      `INSERT INTO "member" (id, organization_id, user_id, role, created_at)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [randomUUID(), workspace.organizationId, actor.userId, 'owner', new Date()],
+    ),
+    (error) => error?.code === '23505',
+    'PostgreSQL must reject a second membership row for the same user and organization',
+  );
+}
+
 async function testBasicAuthorization() {
   const editor = await signUp('Editor');
   const editorWorkspace = await seedWorkspace(editor.userId, 'editor', 'editor');
@@ -372,6 +387,7 @@ let report;
 try {
   browser = await chromium.launch({ headless: true });
   await startServer();
+  await testMembershipUniquenessConstraint();
   await testBasicAuthorization();
   await testMutationWinsBeforeRevocation();
   await testRevocationWinsBeforeMutation();
@@ -383,6 +399,7 @@ try {
       'Authenticated editor can update a document in their organization',
       'Cross-tenant document mutation is rejected',
       'Read-only member cannot update a document',
+      'PostgreSQL rejects duplicate membership rows for the same user and organization',
       'SELECT FOR UPDATE holds the membership row while an update is in flight',
       'Better Auth member removal waits until an authorized document update commits',
       'A committed Better Auth member removal is observed before a later mutation',
