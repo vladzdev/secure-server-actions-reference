@@ -218,22 +218,31 @@ async function testMutationWinsBeforeRevocation() {
 
   const blocker = await blockerPool.connect();
   const revoker = await revokerPool.connect();
+  let blockerLockHeld = false;
   try {
     await blocker.query('SELECT pg_advisory_lock($1, $2)', lockKey);
+    blockerLockHeld = true;
     const actionPromise = submit(actor.page, workspace, 'Committed before revoke');
     await waitForActivity('server-actions-reference', '%UPDATE%documents%');
 
     const revokePromise = revoker.query('DELETE FROM "member" WHERE id = $1', [workspace.memberId]);
     await waitForActivity('validation-revoker', '%DELETE%member%');
 
-    await blocker.query('SELECT pg_advisory_unlock($1, $2)', lockKey);
+    const unlockResult = await blocker.query(
+      'SELECT pg_advisory_unlock($1, $2) AS unlocked',
+      lockKey,
+    );
+    blockerLockHeld = false;
+    assert.equal(unlockResult.rows[0].unlocked, true);
     await actionPromise;
     await revokePromise;
     assert.equal(await readTitle(workspace.documentId), 'Committed before revoke');
     const membership = await controlPool.query('SELECT 1 FROM "member" WHERE id = $1', [workspace.memberId]);
     assert.equal(membership.rowCount, 0);
   } finally {
-    try { await blocker.query('SELECT pg_advisory_unlock($1, $2)', lockKey); } catch {}
+    if (blockerLockHeld) {
+      try { await blocker.query('SELECT pg_advisory_unlock($1, $2)', lockKey); } catch {}
+    }
     blocker.release();
     revoker.release();
     await removeUpdateGate();
@@ -244,18 +253,23 @@ async function testRevocationWinsBeforeMutation() {
   const actor = await signUp('LockLoser');
   const workspace = await seedWorkspace(actor.userId, 'editor', 'lock-loser');
   const revoker = await revokerPool.connect();
+  let revocationTransactionOpen = false;
   try {
     await revoker.query('BEGIN');
+    revocationTransactionOpen = true;
     await revoker.query('DELETE FROM "member" WHERE id = $1', [workspace.memberId]);
 
     const actionPromise = submit(actor.page, workspace, 'Must not be written');
     await waitForActivity('server-actions-reference', '%FOR UPDATE%');
 
     await revoker.query('COMMIT');
+    revocationTransactionOpen = false;
     await actionPromise;
     assert.equal(await readTitle(workspace.documentId), 'Original lock-loser');
   } finally {
-    try { await revoker.query('ROLLBACK'); } catch {}
+    if (revocationTransactionOpen) {
+      try { await revoker.query('ROLLBACK'); } catch {}
+    }
     revoker.release();
   }
 }
