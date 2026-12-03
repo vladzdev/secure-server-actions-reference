@@ -68,8 +68,9 @@ async function startServer() {
     env: process.env,
     stdio: 'inherit',
   });
-  server.on('exit', (code) => {
-    if (code && code !== 0) process.stderr.write(`next start exited with ${code}\n`);
+  server.on('exit', (code, signal) => {
+    if (stoppingServer && (signal === 'SIGTERM' || code === 143)) return;
+    if (code && code !== 0) process.stderr.write(`next start exited with ${code}\\n`);
   });
   await waitFor('Next.js HTTP server', async () => {
     const response = await fetch(baseURL);
