@@ -81,6 +81,12 @@ jobs:
           set -o pipefail
           npm run db:migrate 2>&1 | tee drizzle-migrate.log
 
+      - name: Apply custom PostgreSQL constraints
+        shell: bash
+        run: |
+          set -o pipefail
+          npm run db:constraints 2>&1 | tee custom-constraints.log
+
       - name: Run semantic TypeScript check
         shell: bash
         run: |
@@ -116,6 +122,7 @@ jobs:
             better-auth-schema.log
             drizzle-generate.log
             drizzle-migrate.log
+            custom-constraints.log
             typecheck.log
             next-build.log
             postgres-next-e2e.log
