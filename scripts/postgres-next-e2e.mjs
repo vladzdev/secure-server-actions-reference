@@ -277,19 +277,18 @@ async function removeUpdateGate() {
 async function installDeleteGate() {
   await controlPool.query(`
     CREATE OR REPLACE FUNCTION validation_hold_member_delete()
-    RETURNS trigger LANGUAGE plpgsql AS $
+    RETURNS trigger LANGUAGE plpgsql AS $$
     BEGIN
       PERFORM pg_advisory_xact_lock(${deleteLockKey[0]}, ${deleteLockKey[1]});
       RETURN OLD;
     END;
-    $;
+    $$;
     DROP TRIGGER IF EXISTS validation_member_delete_gate ON "member";
     CREATE TRIGGER validation_member_delete_gate
       BEFORE DELETE ON "member"
       FOR EACH ROW EXECUTE FUNCTION validation_hold_member_delete();
   `);
 }
-
 async function removeDeleteGate() {
   await controlPool.query('DROP TRIGGER IF EXISTS validation_member_delete_gate ON "member"');
   await controlPool.query('DROP FUNCTION IF EXISTS validation_hold_member_delete()');
