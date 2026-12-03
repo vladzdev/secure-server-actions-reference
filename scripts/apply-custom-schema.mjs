@@ -39,23 +39,43 @@ try {
   await pool.query(sql);
 
   const index = await pool.query(
-    `SELECT indexdef
-     FROM pg_indexes
-     WHERE schemaname = current_schema()
-       AND tablename = 'member'
-       AND indexname = 'member_organization_user_unique_idx'`,
+    `SELECT
+       idx.indisunique AS is_unique,
+       idx.indisvalid AS is_valid,
+       pg_get_indexdef(idx.indexrelid) AS index_definition
+     FROM pg_class AS index_table
+     JOIN pg_index AS idx ON idx.indexrelid = index_table.oid
+     JOIN pg_class AS target_table ON target_table.oid = idx.indrelid
+     JOIN pg_namespace AS target_schema ON target_schema.oid = target_table.relnamespace
+     WHERE target_schema.nspname = 'public'
+       AND target_table.relname = 'member'
+       AND index_table.relname = 'member_organization_user_unique_idx'`,
   );
 
   assert.equal(index.rowCount, 1, 'membership uniqueness index must exist');
-  assert.match(index.rows[0].indexdef, /UNIQUE INDEX/i);
+  assert.equal(index.rows[0].is_unique, true, 'membership index must be unique');
+  assert.equal(index.rows[0].is_valid, true, 'membership index must be valid');
+  assert.match(
+    index.rows[0].index_definition,
+    /\(organization_id, user_id\)/i,
+    'membership index must cover organization_id and user_id in that order',
+  );
+
   const titleConstraint = await pool.query(
-    `SELECT conname
+    `SELECT
+       convalidated AS is_validated,
+       pg_get_constraintdef(oid) AS definition
      FROM pg_constraint
-     WHERE conrelid = 'documents'::regclass
+     WHERE conrelid = 'public.documents'::regclass
        AND conname = 'documents_title_length_check'`,
   );
   assert.equal(titleConstraint.rowCount, 1, 'document title length constraint must exist');
-  process.stdout.write('Membership and document constraints are installed.\\n');
+  assert.equal(titleConstraint.rows[0].is_validated, true, 'document title constraint must be validated');
+  assert.match(titleConstraint.rows[0].definition, /char_length\(title\)/i);
+  assert.match(titleConstraint.rows[0].definition, />= 1/);
+  assert.match(titleConstraint.rows[0].definition, /<= 120/);
+
+  process.stdout.write('Membership and document constraints are installed.\n');
 } finally {
   await pool.end();
 }
