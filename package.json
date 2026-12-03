@@ -39,12 +39,8 @@
     "auth": "1.7.29"
   },
   "overrides": {
-    "drizzle-kit": {
-      "@esbuild-kit/esm-loader": {
-        "@esbuild-kit/core-utils": {
-          "esbuild": "0.25.12"
-        }
-      }
+    "@esbuild-kit/core-utils@3.3.2": {
+      "esbuild": "0.25.12"
     }
   }
 }
