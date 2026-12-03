@@ -201,3 +201,14 @@ test('title longer than 120 characters is rejected before session lookup', async
   assert.deepEqual(result, { ok: false, code: 'INVALID_INPUT' });
   assert.equal(sessionLookupCalled, false);
 });
+
+test('title length uses Unicode code points rather than UTF-16 code units', async () => {
+  const validTitle = '😀'.repeat(120);
+  const accepted = await submit(form({ title: validTitle }), 'user-alice');
+  assert.deepEqual(accepted, { ok: true });
+  assert.equal(readTitle('doc-acme'), validTitle);
+
+  const tooLong = await submit(form({ title: '😀'.repeat(121) }), 'user-alice');
+  assert.deepEqual(tooLong, { ok: false, code: 'INVALID_INPUT' });
+  assert.equal(readTitle('doc-acme'), validTitle);
+});
