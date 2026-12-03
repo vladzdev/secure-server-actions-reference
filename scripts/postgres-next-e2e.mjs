@@ -249,7 +249,7 @@ async function testBasicAuthorization() {
   await submit(editor.page, foreignWorkspace, 'Cross-tenant overwrite');
   await editor.page.locator('p[role="alert"]').waitFor({ state: 'visible' });
   assert.equal(
-    await editor.page.getByRole('alert').textContent(),
+    await editor.page.locator('p[role="alert"]').textContent(),
     'The document was not found or you do not have permission to update it.',
   );
   assert.equal(await readTitle(foreignWorkspace.documentId), 'Original foreign');
@@ -259,7 +259,7 @@ async function testBasicAuthorization() {
   await submit(viewer.page, viewerWorkspace, 'Viewer overwrite');
   await viewer.page.locator('p[role="alert"]').waitFor({ state: 'visible' });
   assert.equal(
-    await viewer.page.getByRole('alert').textContent(),
+    await viewer.page.locator('p[role="alert"]').textContent(),
     'The document was not found or you do not have permission to update it.',
   );
   assert.equal(await readTitle(viewerWorkspace.documentId), 'Original viewer');
