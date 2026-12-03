@@ -27,7 +27,7 @@ export function parseUpdateDocumentForm(formData) {
   if (
     organizationId.length < 1 || organizationId.length > 128 ||
     documentId.length < 1 || documentId.length > 128 ||
-    title.length < 1 || title.length > 120
+    Array.from(title).length < 1 || Array.from(title).length > 120
   ) {
     return { ok: false };
   }
