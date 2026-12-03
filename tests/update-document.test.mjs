@@ -177,3 +177,12 @@ test('FormData file values are not accepted as string fields', async () => {
   const result = await submit(data, 'user-alice');
   assert.deepEqual(result, { ok: false, code: 'INVALID_INPUT' });
 });
+
+test('database rejects duplicate membership rows for the same user and organization', () => {
+  assert.throws(
+    () => db.prepare(
+      'INSERT INTO member (id, organizationId, userId, role) VALUES (?, ?, ?, ?)',
+    ).run('duplicate-membership', 'org-acme', 'user-bob', 'owner'),
+    /UNIQUE constraint failed/,
+  );
+});
