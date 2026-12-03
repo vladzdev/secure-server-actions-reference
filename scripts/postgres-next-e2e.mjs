@@ -17,6 +17,7 @@ if (!databaseURL) throw new Error('DATABASE_URL is required');
 const controlPool = new Pool({ connectionString: databaseURL, application_name: 'validation-controller' });
 const blockerPool = new Pool({ connectionString: databaseURL, application_name: 'validation-blocker' });
 let server;
+let stoppingServer = false;
 let browser;
 const contexts = [];
 const created = { organizations: [], users: [], documents: [], members: [] };
@@ -613,7 +614,10 @@ async function cleanup() {
   if (created.users.length) await controlPool.query('DELETE FROM "user" WHERE id = ANY($1::text[])', [created.users]);
   for (const context of contexts) await context.close();
   await browser?.close();
-  if (server && !server.killed) server.kill('SIGTERM');
+  if (server && !server.killed) {
+    stoppingServer = true;
+    server.kill('SIGTERM');
+  }
   await Promise.all([controlPool.end(), blockerPool.end()]);
 }
 
