@@ -279,6 +279,7 @@ async function installDeleteGate() {
     CREATE OR REPLACE FUNCTION validation_hold_member_delete()
     RETURNS trigger LANGUAGE plpgsql AS $$
     BEGIN
+      PERFORM 1 FROM "member" WHERE id = OLD.id FOR UPDATE;
       PERFORM pg_advisory_xact_lock(${deleteLockKey[0]}, ${deleteLockKey[1]});
       RETURN OLD;
     END;
