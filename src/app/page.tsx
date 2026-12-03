@@ -1,4 +1,4 @@
-import { updateDocumentAction } from '@/app/actions/documents';
+import { DocumentForm } from '@/app/document-form';
 
 export default function HomePage() {
   return (
@@ -6,14 +6,14 @@ export default function HomePage() {
       <section className="panel">
         <p className="eyebrow">Reference implementation</p>
         <h1>Tenant-scoped document update</h1>
-        <p>Submit an organization ID and document ID. The server derives the user from the Better Auth session and checks the membership before updating.</p>
-        <form action={updateDocumentAction} className="form">
-          <label>Organization ID<input name="organizationId" required maxLength={128} /></label>
-          <label>Document ID<input name="documentId" required maxLength={128} /></label>
-          <label>New title<input name="title" required maxLength={120} /></label>
-          <button type="submit">Update document</button>
-        </form>
-        <p className="note">The form values are selectors, not proof of access. A valid Better Auth session and membership are required.</p>
+        <p>
+          Choose an organization and document. The server resolves your identity,
+          checks the membership, and updates only a document owned by that organization.
+        </p>
+        <DocumentForm />
+        <p className="note">
+          The form values identify the requested resource; they do not grant access.
+        </p>
       </section>
     </main>
   );
