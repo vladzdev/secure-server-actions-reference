@@ -48,6 +48,14 @@ export function parseUpdateDocumentForm(formData) {
  *   updateDocument: (input: UpdateDocumentInput & { userId: string }) => Promise<boolean>
  * }} dependencies
  */
+/**
+ * @returns {Promise<
+ *   | { ok: true }
+ *   | { ok: false, code: 'INVALID_INPUT' }
+ *   | { ok: false, code: 'UNAUTHENTICATED' }
+ *   | { ok: false, code: 'NOT_FOUND_OR_FORBIDDEN' }
+ * >}
+ */
 export async function runUpdateDocumentCommand(dependencies) {
   const parsed = parseUpdateDocumentForm(dependencies.formData);
   if (!parsed.ok) return { ok: false, code: 'INVALID_INPUT' };
