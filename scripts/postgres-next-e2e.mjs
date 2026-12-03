@@ -222,6 +222,7 @@ async function testBasicAuthorization() {
   const editor = await signUp('Editor');
   const editorWorkspace = await seedWorkspace(editor.userId, 'editor', 'editor');
   await submit(editor.page, editorWorkspace, 'Updated by editor');
+  await editor.page.getByRole('status').waitFor({ state: 'visible' });
   await waitFor(
     'editor document update committed',
     async () => (await readTitle(editorWorkspace.documentId)) === 'Updated by editor',
@@ -232,11 +233,21 @@ async function testBasicAuthorization() {
   const foreignUser = await signUp('Foreign');
   const foreignWorkspace = await seedWorkspace(foreignUser.userId, 'owner', 'foreign');
   await submit(editor.page, foreignWorkspace, 'Cross-tenant overwrite');
+  await editor.page.getByRole('alert').waitFor({ state: 'visible' });
+  assert.equal(
+    await editor.page.getByRole('alert').textContent(),
+    'The document was not found or you do not have permission to update it.',
+  );
   assert.equal(await readTitle(foreignWorkspace.documentId), 'Original foreign');
 
   const viewer = await signUp('Viewer');
   const viewerWorkspace = await seedWorkspace(viewer.userId, 'member', 'viewer');
   await submit(viewer.page, viewerWorkspace, 'Viewer overwrite');
+  await viewer.page.getByRole('alert').waitFor({ state: 'visible' });
+  assert.equal(
+    await viewer.page.getByRole('alert').textContent(),
+    'The document was not found or you do not have permission to update it.',
+  );
   assert.equal(await readTitle(viewerWorkspace.documentId), 'Original viewer');
 
   return { editorWorkspace, editor, foreignWorkspace, viewerWorkspace, viewer };
@@ -399,6 +410,8 @@ try {
       'Authenticated editor can update a document in their organization',
       'Cross-tenant document mutation is rejected',
       'Read-only member cannot update a document',
+      'The form reports success after an allowed update',
+      'Cross-tenant and read-only denials share the same public message',
       'PostgreSQL rejects duplicate membership rows for the same user and organization',
       'SELECT FOR UPDATE holds the membership row while an update is in flight',
       'Better Auth member removal waits until an authorized document update commits',
