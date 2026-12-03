@@ -149,7 +149,7 @@ async function addMemberToWorkspace(userId, workspace, role) {
   return memberId;
 }
 
-async function removeMemberViaBetterAuth(owner, workspace, targetUserId) {
+async function removeMemberViaBetterAuth(owner, workspace, targetMemberId) {
   const response = await fetch(
     `${baseURL}/api/auth/organization/remove-member`,
     {
@@ -160,7 +160,7 @@ async function removeMemberViaBetterAuth(owner, workspace, targetUserId) {
         cookie: owner.cookieHeader,
       },
       body: JSON.stringify({
-        memberIdOrEmail: targetUserId,
+        memberIdOrEmail: targetMemberId,
         organizationId: workspace.organizationId,
       }),
     },
@@ -310,7 +310,7 @@ async function testMutationWinsBeforeRevocation() {
     const actionPromise = submit(actor.page, workspace, 'Committed before revoke');
     await waitForActivity('server-actions-reference', '%UPDATE%documents%');
 
-    const revokePromise = removeMemberViaBetterAuth(owner, workspace, actor.userId);
+    const revokePromise = removeMemberViaBetterAuth(owner, workspace, workspace.memberId);
     await waitForActivity('server-actions-reference', '%DELETE%member%');
 
     const unlockResult = await blocker.query(
