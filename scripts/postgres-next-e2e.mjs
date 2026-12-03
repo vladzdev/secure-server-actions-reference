@@ -328,14 +328,16 @@ async function testMutationWinsBeforeRevocation() {
 
   const blocker = await blockerPool.connect();
   let blockerLockHeld = false;
+  let actionPromise;
+  let revokePromise;
   try {
     await blocker.query('SELECT pg_advisory_lock($1, $2)', lockKey);
     blockerLockHeld = true;
 
-    const actionPromise = submit(actor.page, workspace, 'Committed before revoke');
+    actionPromise = submit(actor.page, workspace, 'Committed before revoke');
     await waitForActivity('server-actions-reference', '%UPDATE%documents%');
 
-    const revokePromise = removeMemberViaBetterAuth(owner, workspace, workspace.memberId);
+    revokePromise = removeMemberViaBetterAuth(owner, workspace, workspace.memberId);
     await waitForActivity('server-actions-reference', '%DELETE%member%');
 
     const unlockResult = await blocker.query(
@@ -358,6 +360,7 @@ async function testMutationWinsBeforeRevocation() {
     if (blockerLockHeld) {
       try { await blocker.query('SELECT pg_advisory_unlock($1, $2)', lockKey); } catch {}
     }
+    await Promise.allSettled([actionPromise, revokePromise].filter(Boolean));
     blocker.release();
     await removeUpdateGate();
   }
@@ -373,14 +376,16 @@ async function testRevocationWinsBeforeMutation() {
 
   const blocker = await blockerPool.connect();
   let blockerLockHeld = false;
+  let actionPromise;
+  let revokePromise;
   try {
     await blocker.query('SELECT pg_advisory_lock($1, $2)', deleteLockKey);
     blockerLockHeld = true;
 
-    const revokePromise = removeMemberViaBetterAuth(owner, workspace, actor.userId);
+    revokePromise = removeMemberViaBetterAuth(owner, workspace, workspace.memberId);
     await waitForActivity('server-actions-reference', '%DELETE%member%');
 
-    const actionPromise = submit(actor.page, workspace, 'Must not be written');
+    actionPromise = submit(actor.page, workspace, 'Must not be written');
     await waitForActivity('server-actions-reference', '%FOR UPDATE%');
 
     const unlockResult = await blocker.query(
@@ -403,6 +408,7 @@ async function testRevocationWinsBeforeMutation() {
     if (blockerLockHeld) {
       try { await blocker.query('SELECT pg_advisory_unlock($1, $2)', deleteLockKey); } catch {}
     }
+    await Promise.allSettled([revokePromise, actionPromise].filter(Boolean));
     blocker.release();
     await removeDeleteGate();
   }
