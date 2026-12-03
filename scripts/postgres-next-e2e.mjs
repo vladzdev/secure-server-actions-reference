@@ -14,7 +14,6 @@ const baseURL = process.env.BETTER_AUTH_URL ?? 'http://127.0.0.1:3000';
 const databaseURL = process.env.DATABASE_URL;
 if (!databaseURL) throw new Error('DATABASE_URL is required');
 
-const appPool = new Pool({ connectionString: databaseURL, application_name: 'server-actions-reference' });
 const controlPool = new Pool({ connectionString: databaseURL, application_name: 'validation-controller' });
 const blockerPool = new Pool({ connectionString: databaseURL, application_name: 'validation-blocker' });
 let server;
@@ -424,7 +423,7 @@ async function cleanup() {
   for (const context of contexts) await context.close();
   await browser?.close();
   if (server && !server.killed) server.kill('SIGTERM');
-  await Promise.all([appPool.end(), controlPool.end(), blockerPool.end()]);
+  await Promise.all([controlPool.end(), blockerPool.end()]);
 }
 
 let report;
