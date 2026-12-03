@@ -247,7 +247,7 @@ async function testBasicAuthorization() {
   const foreignUser = await signUp('Foreign');
   const foreignWorkspace = await seedWorkspace(foreignUser.userId, 'owner', 'foreign');
   await submit(editor.page, foreignWorkspace, 'Cross-tenant overwrite');
-  await editor.page.getByRole('alert').waitFor({ state: 'visible' });
+  await editor.page.locator('p[role="alert"]').waitFor({ state: 'visible' });
   assert.equal(
     await editor.page.getByRole('alert').textContent(),
     'The document was not found or you do not have permission to update it.',
@@ -257,7 +257,7 @@ async function testBasicAuthorization() {
   const viewer = await signUp('Viewer');
   const viewerWorkspace = await seedWorkspace(viewer.userId, 'member', 'viewer');
   await submit(viewer.page, viewerWorkspace, 'Viewer overwrite');
-  await viewer.page.getByRole('alert').waitFor({ state: 'visible' });
+  await viewer.page.locator('p[role="alert"]').waitFor({ state: 'visible' });
   assert.equal(
     await viewer.page.getByRole('alert').textContent(),
     'The document was not found or you do not have permission to update it.',
