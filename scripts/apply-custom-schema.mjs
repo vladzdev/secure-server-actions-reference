@@ -48,7 +48,7 @@ try {
 
   assert.equal(index.rowCount, 1, 'membership uniqueness index must exist');
   assert.match(index.rows[0].indexdef, /UNIQUE INDEX/i);
-  process.stdout.write('Membership uniqueness constraint is installed.\\n');
+  process.stdout.write('Membership uniqueness constraint is installed.\n');
 } finally {
   await pool.end();
 }
