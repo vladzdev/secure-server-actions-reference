@@ -48,7 +48,8 @@ jobs:
           node-version: 24
 
       - name: Resolve dependency overrides in lockfile
-        run: rm -f package-lock.json
+        run: |
+          rm -f package-lock.json
           npm install --package-lock-only --force --ignore-scripts --no-audit --no-fund
 
       - name: Install dependencies
