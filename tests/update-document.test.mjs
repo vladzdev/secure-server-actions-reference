@@ -186,3 +186,18 @@ test('database rejects duplicate membership rows for the same user and organizat
     /UNIQUE constraint failed/,
   );
 });
+
+test('title longer than 120 characters is rejected before session lookup', async () => {
+  let sessionLookupCalled = false;
+  const result = await runUpdateDocumentCommand({
+    formData: form({ title: 'x'.repeat(121) }),
+    getCurrentUserId: async () => {
+      sessionLookupCalled = true;
+      return 'user-alice';
+    },
+    updateDocument: repository.updateDocumentForUser,
+  });
+
+  assert.deepEqual(result, { ok: false, code: 'INVALID_INPUT' });
+  assert.equal(sessionLookupCalled, false);
+});
