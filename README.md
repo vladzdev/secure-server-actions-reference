@@ -18,6 +18,7 @@ npm ci
 npm run auth:schema
 npm run db:generate
 npm run db:migrate
+npm run db:constraints
 ```
 
 ## Run locally
