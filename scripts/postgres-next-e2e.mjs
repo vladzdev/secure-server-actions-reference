@@ -17,12 +17,12 @@ if (!databaseURL) throw new Error('DATABASE_URL is required');
 const appPool = new Pool({ connectionString: databaseURL, application_name: 'server-actions-reference' });
 const controlPool = new Pool({ connectionString: databaseURL, application_name: 'validation-controller' });
 const blockerPool = new Pool({ connectionString: databaseURL, application_name: 'validation-blocker' });
-const revokerPool = new Pool({ connectionString: databaseURL, application_name: 'validation-revoker' });
 let server;
 let browser;
 const contexts = [];
 const created = { organizations: [], users: [], documents: [], members: [] };
 const lockKey = [764231, 20261202];
+const deleteLockKey = [764232, 20261203];
 
 async function waitFor(label, predicate, timeoutMs = 20_000) {
   const started = Date.now();
@@ -109,7 +109,7 @@ async function signUp(name) {
   await context.addCookies(playwrightCookies);
   const page = await context.newPage();
   await page.goto(baseURL, { waitUntil: 'networkidle' });
-  return { userId: body.user.id, page, email };
+  return { userId: body.user.id, page, email, cookieHeader };
 }
 
 async function seedWorkspace(userId, role, suffix) {
@@ -136,6 +136,43 @@ async function seedWorkspace(userId, role, suffix) {
   created.members.push(memberId);
   created.documents.push(documentId);
   return { organizationId, documentId, memberId };
+}
+
+async function addMemberToWorkspace(userId, workspace, role) {
+  const memberId = randomUUID();
+  await controlPool.query(
+    `INSERT INTO "member" (id, organization_id, user_id, role, created_at)
+     VALUES ($1, $2, $3, $4, $5)`,
+    [memberId, workspace.organizationId, userId, role, new Date()],
+  );
+  created.members.push(memberId);
+  return memberId;
+}
+
+async function removeMemberViaBetterAuth(owner, workspace, targetUserId) {
+  const response = await fetch(
+    `${baseURL}/api/auth/organization/remove-member`,
+    {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        origin: baseURL,
+        cookie: owner.cookieHeader,
+      },
+      body: JSON.stringify({
+        memberIdOrEmail: targetUserId,
+        organizationId: workspace.organizationId,
+      }),
+    },
+  );
+
+  const body = await response.json();
+  assert.equal(
+    response.status,
+    200,
+    `Better Auth remove-member failed: ${JSON.stringify(body)}`,
+  );
+  return body;
 }
 
 async function submit(page, workspace, title) {
@@ -211,22 +248,45 @@ async function removeUpdateGate() {
   await controlPool.query('DROP FUNCTION IF EXISTS validation_hold_document_update()');
 }
 
+async function installDeleteGate() {
+  await controlPool.query(`
+    CREATE OR REPLACE FUNCTION validation_hold_member_delete()
+    RETURNS trigger LANGUAGE plpgsql AS $
+    BEGIN
+      PERFORM pg_advisory_xact_lock(${deleteLockKey[0]}, ${deleteLockKey[1]});
+      RETURN OLD;
+    END;
+    $;
+    DROP TRIGGER IF EXISTS validation_member_delete_gate ON "member";
+    CREATE TRIGGER validation_member_delete_gate
+      BEFORE DELETE ON "member"
+      FOR EACH ROW EXECUTE FUNCTION validation_hold_member_delete();
+  `);
+}
+
+async function removeDeleteGate() {
+  await controlPool.query('DROP TRIGGER IF EXISTS validation_member_delete_gate ON "member"');
+  await controlPool.query('DROP FUNCTION IF EXISTS validation_hold_member_delete()');
+}
+
 async function testMutationWinsBeforeRevocation() {
   const actor = await signUp('LockWinner');
   const workspace = await seedWorkspace(actor.userId, 'editor', 'lock-winner');
+  const owner = await signUp('LockWinnerOwner');
+  await addMemberToWorkspace(owner.userId, workspace, 'owner');
   await installUpdateGate();
 
   const blocker = await blockerPool.connect();
-  const revoker = await revokerPool.connect();
   let blockerLockHeld = false;
   try {
     await blocker.query('SELECT pg_advisory_lock($1, $2)', lockKey);
     blockerLockHeld = true;
+
     const actionPromise = submit(actor.page, workspace, 'Committed before revoke');
     await waitForActivity('server-actions-reference', '%UPDATE%documents%');
 
-    const revokePromise = revoker.query('DELETE FROM "member" WHERE id = $1', [workspace.memberId]);
-    await waitForActivity('validation-revoker', '%DELETE%member%');
+    const revokePromise = removeMemberViaBetterAuth(owner, workspace, actor.userId);
+    await waitForActivity('server-actions-reference', '%DELETE%member%');
 
     const unlockResult = await blocker.query(
       'SELECT pg_advisory_unlock($1, $2) AS unlocked',
@@ -234,17 +294,20 @@ async function testMutationWinsBeforeRevocation() {
     );
     blockerLockHeld = false;
     assert.equal(unlockResult.rows[0].unlocked, true);
+
     await actionPromise;
     await revokePromise;
     assert.equal(await readTitle(workspace.documentId), 'Committed before revoke');
-    const membership = await controlPool.query('SELECT 1 FROM "member" WHERE id = $1', [workspace.memberId]);
+    const membership = await controlPool.query(
+      'SELECT 1 FROM "member" WHERE id = $1',
+      [workspace.memberId],
+    );
     assert.equal(membership.rowCount, 0);
   } finally {
     if (blockerLockHeld) {
       try { await blocker.query('SELECT pg_advisory_unlock($1, $2)', lockKey); } catch {}
     }
     blocker.release();
-    revoker.release();
     await removeUpdateGate();
   }
 }
@@ -252,30 +315,49 @@ async function testMutationWinsBeforeRevocation() {
 async function testRevocationWinsBeforeMutation() {
   const actor = await signUp('LockLoser');
   const workspace = await seedWorkspace(actor.userId, 'editor', 'lock-loser');
-  const revoker = await revokerPool.connect();
-  let revocationTransactionOpen = false;
+  const owner = await signUp('LockLoserOwner');
+  await addMemberToWorkspace(owner.userId, workspace, 'owner');
+  await installDeleteGate();
+
+  const blocker = await blockerPool.connect();
+  let blockerLockHeld = false;
   try {
-    await revoker.query('BEGIN');
-    revocationTransactionOpen = true;
-    await revoker.query('DELETE FROM "member" WHERE id = $1', [workspace.memberId]);
+    await blocker.query('SELECT pg_advisory_lock($1, $2)', deleteLockKey);
+    blockerLockHeld = true;
+
+    const revokePromise = removeMemberViaBetterAuth(owner, workspace, actor.userId);
+    await waitForActivity('server-actions-reference', '%DELETE%member%');
 
     const actionPromise = submit(actor.page, workspace, 'Must not be written');
     await waitForActivity('server-actions-reference', '%FOR UPDATE%');
 
-    await revoker.query('COMMIT');
-    revocationTransactionOpen = false;
+    const unlockResult = await blocker.query(
+      'SELECT pg_advisory_unlock($1, $2) AS unlocked',
+      deleteLockKey,
+    );
+    blockerLockHeld = false;
+    assert.equal(unlockResult.rows[0].unlocked, true);
+
+    await revokePromise;
     await actionPromise;
     assert.equal(await readTitle(workspace.documentId), 'Original lock-loser');
+    const membership = await controlPool.query(
+      'SELECT 1 FROM "member" WHERE id = $1',
+      [workspace.memberId],
+    );
+    assert.equal(membership.rowCount, 0);
   } finally {
-    if (revocationTransactionOpen) {
-      try { await revoker.query('ROLLBACK'); } catch {}
+    if (blockerLockHeld) {
+      try { await blocker.query('SELECT pg_advisory_unlock($1, $2)', deleteLockKey); } catch {}
     }
-    revoker.release();
+    blocker.release();
+    await removeDeleteGate();
   }
 }
 
 async function cleanup() {
   try { await removeUpdateGate(); } catch {}
+  try { await removeDeleteGate(); } catch {}
   if (created.members.length) await controlPool.query('DELETE FROM "member" WHERE id = ANY($1::text[])', [created.members]);
   if (created.documents.length) await controlPool.query('DELETE FROM documents WHERE id = ANY($1::text[])', [created.documents]);
   if (created.organizations.length) await controlPool.query('DELETE FROM "organization" WHERE id = ANY($1::text[])', [created.organizations]);
@@ -283,7 +365,7 @@ async function cleanup() {
   for (const context of contexts) await context.close();
   await browser?.close();
   if (server && !server.killed) server.kill('SIGTERM');
-  await Promise.all([appPool.end(), controlPool.end(), blockerPool.end(), revokerPool.end()]);
+  await Promise.all([appPool.end(), controlPool.end(), blockerPool.end()]);
 }
 
 let report;
@@ -297,12 +379,13 @@ try {
     status: 'passed',
     checks: [
       'Better Auth email signup and session endpoint through the running Next.js server',
+      'Better Auth organization.removeMember endpoint deletes the selected membership',
       'Authenticated editor can update a document in their organization',
       'Cross-tenant document mutation is rejected',
       'Read-only member cannot update a document',
       'SELECT FOR UPDATE holds the membership row while an update is in flight',
-      'Concurrent membership deletion waits until the authorized update commits',
-      'Committed membership revocation is observed before a later mutation',
+      'Better Auth member removal waits until an authorized document update commits',
+      'A committed Better Auth member removal is observed before a later mutation',
     ],
     users: created.users.length,
     postgres: (await controlPool.query('SHOW server_version')).rows[0].server_version,
