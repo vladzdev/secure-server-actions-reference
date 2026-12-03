@@ -50,7 +50,13 @@ async function waitForActivity(applicationName, queryPattern) {
        LIMIT 1`,
       [applicationName, queryPattern],
     );
-    return result.rows[0] ?? null;
+    if (result.rows[0]) {
+      process.stdout.write(
+        `[e2e] observed ${applicationName} waiting for a lock: ${result.rows[0].query}\\n`,
+      );
+      return result.rows[0];
+    }
+    return null;
   });
 }
 
@@ -78,6 +84,7 @@ async function signUp(name) {
       'content-type': 'application/json',
       origin: baseURL,
     },
+    signal: AbortSignal.timeout(30_000),
     body: JSON.stringify({ name, email, password: 'Test-Password-2026!' }),
   });
   const body = await response.json();
@@ -90,6 +97,7 @@ async function signUp(name) {
   const cookieHeader = cookies.map((line) => line.split(';', 1)[0]).join('; ');
   const sessionResponse = await fetch(`${baseURL}/api/auth/get-session`, {
     headers: { cookie: cookieHeader },
+    signal: AbortSignal.timeout(15_000),
   });
   assert.equal(sessionResponse.status, 200);
   const session = await sessionResponse.json();
@@ -159,6 +167,7 @@ async function removeMemberViaBetterAuth(owner, workspace, targetMemberId) {
         origin: baseURL,
         cookie: owner.cookieHeader,
       },
+      signal: AbortSignal.timeout(30_000),
       body: JSON.stringify({
         memberIdOrEmail: targetMemberId,
         organizationId: workspace.organizationId,
@@ -310,6 +319,7 @@ async function removeDeleteGate() {
 }
 
 async function testMutationWinsBeforeRevocation() {
+  process.stdout.write('[e2e] starting update-first revocation ordering\\n');
   const actor = await signUp('LockWinner');
   const workspace = await seedWorkspace(actor.userId, 'editor', 'lock-winner');
   const owner = await signUp('LockWinnerOwner');
@@ -337,6 +347,7 @@ async function testMutationWinsBeforeRevocation() {
 
     await actionPromise;
     await revokePromise;
+    process.stdout.write('[e2e] update-first ordering completed\\n');
     assert.equal(await readTitle(workspace.documentId), 'Committed before revoke');
     const membership = await controlPool.query(
       'SELECT 1 FROM "member" WHERE id = $1',
@@ -353,6 +364,7 @@ async function testMutationWinsBeforeRevocation() {
 }
 
 async function testRevocationWinsBeforeMutation() {
+  process.stdout.write('[e2e] starting revocation-first ordering\\n');
   const actor = await signUp('LockLoser');
   const workspace = await seedWorkspace(actor.userId, 'editor', 'lock-loser');
   const owner = await signUp('LockLoserOwner');
@@ -380,6 +392,7 @@ async function testRevocationWinsBeforeMutation() {
 
     await revokePromise;
     await actionPromise;
+    process.stdout.write('[e2e] revocation-first ordering completed\\n');
     assert.equal(await readTitle(workspace.documentId), 'Original lock-loser');
     const membership = await controlPool.query(
       'SELECT 1 FROM "member" WHERE id = $1',
@@ -412,6 +425,7 @@ let report;
 try {
   browser = await chromium.launch({ headless: true });
   await startServer();
+  process.stdout.write('[e2e] Next.js is ready; running Better Auth and database scenarios\\n');
   await testMembershipUniquenessConstraint();
   await testDatabaseTitleConstraint();
   await testBasicAuthorization();
