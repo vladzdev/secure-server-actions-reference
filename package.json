@@ -14,7 +14,8 @@
     "db:migrate": "drizzle-kit migrate",
     "typecheck": "next typegen && tsc --noEmit",
     "test:postgres-e2e": "node scripts/postgres-next-e2e.mjs",
-    "auth:schema": "auth generate --config src/lib/auth.ts --output src/db/auth-schema.ts --adapter drizzle --dialect postgresql --yes"
+    "auth:schema": "auth generate --config src/lib/auth.ts --output src/db/auth-schema.ts --adapter drizzle --dialect postgresql --yes",
+    "db:constraints": "node scripts/apply-custom-schema.mjs"
   },
   "dependencies": {
     "@better-auth/drizzle-adapter": "1.7.29",
