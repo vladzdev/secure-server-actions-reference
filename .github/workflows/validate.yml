@@ -47,11 +47,14 @@ jobs:
         with:
           node-version: 24
 
+      - name: Resolve dependency overrides in lockfile
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
       - name: Audit npm dependencies
-        run: npm audit --audit-level=high
+        run: npm audit --audit-level=moderate
 
       - name: Create ephemeral Better Auth test secret
         shell: bash
@@ -134,6 +137,7 @@ jobs:
             next-build.log
             postgres-next-e2e.log
             validation-results.json
+            package-lock.json
             /tmp/reference-project-files.txt
             src/db/auth-schema.ts
             drizzle/**
