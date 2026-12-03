@@ -21,6 +21,6 @@ export async function updateDocumentAction(formData: FormData): Promise<void> {
   });
 
   if (result.ok) {
-    revalidatePath('/dashboard/documents');
+    revalidatePath('/');
   }
 }
