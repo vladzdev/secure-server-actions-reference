@@ -218,6 +218,20 @@ async function testMembershipUniquenessConstraint() {
   );
 }
 
+async function testDatabaseTitleConstraint() {
+  const actor = await signUp('TitleConstraint');
+  const workspace = await seedWorkspace(actor.userId, 'editor', 'title-constraint');
+  await assert.rejects(
+    controlPool.query(
+      `UPDATE documents SET title = $1 WHERE id = $2`,
+      ['x'.repeat(121), workspace.documentId],
+    ),
+    (error) => error?.code === '23514',
+    'PostgreSQL must reject a title longer than 120 characters',
+  );
+  assert.equal(await readTitle(workspace.documentId), 'Original title-constraint');
+}
+
 async function testBasicAuthorization() {
   const editor = await signUp('Editor');
   const editorWorkspace = await seedWorkspace(editor.userId, 'editor', 'editor');
@@ -399,6 +413,7 @@ try {
   browser = await chromium.launch({ headless: true });
   await startServer();
   await testMembershipUniquenessConstraint();
+  await testDatabaseTitleConstraint();
   await testBasicAuthorization();
   await testMutationWinsBeforeRevocation();
   await testRevocationWinsBeforeMutation();
@@ -413,6 +428,7 @@ try {
       'The form reports success after an allowed update',
       'Cross-tenant and read-only denials share the same public message',
       'PostgreSQL rejects duplicate membership rows for the same user and organization',
+      'PostgreSQL enforces the document title length check',
       'SELECT FOR UPDATE holds the membership row while an update is in flight',
       'Better Auth member removal waits until an authorized document update commits',
       'A committed Better Auth member removal is observed before a later mutation',
