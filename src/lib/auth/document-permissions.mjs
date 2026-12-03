@@ -22,7 +22,11 @@ export function hasDocumentPermission(roleValue, action) {
       : [];
 
   return assignedRoles
+    .filter((role) => typeof role === 'string')
     .map((role) => role.trim())
     .filter(Boolean)
-    .some((role) => documentRolePermissions[role]?.includes(action) ?? false);
+    .some((role) => (
+      Object.hasOwn(documentRolePermissions, role) &&
+      documentRolePermissions[role].includes(action)
+    ));
 }
