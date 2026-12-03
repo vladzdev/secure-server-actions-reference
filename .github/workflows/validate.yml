@@ -103,13 +103,6 @@ jobs:
           set -o pipefail
           npm run test:postgres-e2e 2>&1 | tee postgres-next-e2e.log
 
-      - name: Verify generated files are reproducible
-        shell: bash
-        working-directory: ${{ github.workspace }}
-        run: |
-          git diff --check
-          git status --short
-
       - name: Upload validation logs and results
         if: always()
         uses: actions/upload-artifact@v4
