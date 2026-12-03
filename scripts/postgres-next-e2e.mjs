@@ -22,6 +22,7 @@ const contexts = [];
 const created = { organizations: [], users: [], documents: [], members: [] };
 const lockKey = [764231, 20261202];
 const deleteLockKey = [764232, 20261203];
+const roleLockKey = [764233, 20261204];
 
 async function waitFor(label, predicate, timeoutMs = 20_000) {
   const started = Date.now();
@@ -183,6 +184,34 @@ async function removeMemberViaBetterAuth(owner, workspace, targetMemberId) {
   return body;
 }
 
+async function updateMemberRoleViaBetterAuth(owner, workspace, memberId, role) {
+  const response = await fetch(
+    `${baseURL}/api/auth/organization/update-member-role`,
+    {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        origin: baseURL,
+        cookie: owner.cookieHeader,
+      },
+      signal: AbortSignal.timeout(30_000),
+      body: JSON.stringify({
+        role,
+        memberId,
+        organizationId: workspace.organizationId,
+      }),
+    },
+  );
+
+  const body = await response.json();
+  assert.equal(
+    response.status,
+    200,
+    `Better Auth update-member-role failed: ${JSON.stringify(body)}`,
+  );
+  return body;
+}
+
 async function submit(page, workspace, title) {
   await page.locator('input[name="organizationId"]').fill(workspace.organizationId);
   await page.locator('input[name="documentId"]').fill(workspace.documentId);
@@ -240,6 +269,28 @@ async function testDatabaseTitleConstraint() {
   assert.equal(await readTitle(workspace.documentId), 'Original title-constraint');
 }
 
+async function testDatabaseUnicodeTitleBoundary() {
+  const actor = await signUp('UnicodeTitle');
+  const workspace = await seedWorkspace(actor.userId, 'editor', 'unicode-title');
+  const validTitle = '😀'.repeat(120);
+
+  await controlPool.query(
+    'UPDATE documents SET title = $1 WHERE id = $2',
+    [validTitle, workspace.documentId],
+  );
+  assert.equal(await readTitle(workspace.documentId), validTitle);
+
+  await assert.rejects(
+    controlPool.query(
+      'UPDATE documents SET title = $1 WHERE id = $2',
+      ['😀'.repeat(121), workspace.documentId],
+    ),
+    (error) => error?.code === '23514',
+    'PostgreSQL must reject 121 Unicode code points',
+  );
+  assert.equal(await readTitle(workspace.documentId), validTitle);
+}
+
 async function testBasicAuthorization() {
   const editor = await signUp('Editor');
   const editorWorkspace = await seedWorkspace(editor.userId, 'editor', 'editor');
@@ -259,6 +310,18 @@ async function testBasicAuthorization() {
   assert.equal(
     await editor.page.locator('p[role="alert"]').textContent(),
     'The document was not found or you do not have permission to update it.',
+  );
+  assert.equal(await readTitle(foreignWorkspace.documentId), 'Original foreign');
+
+  const anonymousContext = await browser.newContext();
+  contexts.push(anonymousContext);
+  const anonymousPage = await anonymousContext.newPage();
+  await anonymousPage.goto(baseURL, { waitUntil: 'networkidle' });
+  await submit(anonymousPage, foreignWorkspace, 'Anonymous overwrite');
+  await anonymousPage.locator('p[role="alert"]').waitFor({ state: 'visible' });
+  assert.equal(
+    await anonymousPage.locator('p[role="alert"]').textContent(),
+    'Sign in before updating a document.',
   );
   assert.equal(await readTitle(foreignWorkspace.documentId), 'Original foreign');
 
@@ -315,6 +378,28 @@ async function installDeleteGate() {
 async function removeDeleteGate() {
   await controlPool.query('DROP TRIGGER IF EXISTS validation_member_delete_gate ON "member"');
   await controlPool.query('DROP FUNCTION IF EXISTS validation_hold_member_delete()');
+}
+
+async function installRoleUpdateGate() {
+  await controlPool.query(`
+    CREATE OR REPLACE FUNCTION validation_hold_member_role_update()
+    RETURNS trigger LANGUAGE plpgsql AS $
+    BEGIN
+      PERFORM 1 FROM "member" WHERE id = OLD.id FOR UPDATE;
+      PERFORM pg_advisory_xact_lock(${roleLockKey[0]}, ${roleLockKey[1]});
+      RETURN NEW;
+    END;
+    $;
+    DROP TRIGGER IF EXISTS validation_member_role_update_gate ON "member";
+    CREATE TRIGGER validation_member_role_update_gate
+      BEFORE UPDATE ON "member"
+      FOR EACH ROW EXECUTE FUNCTION validation_hold_member_role_update();
+  `);
+}
+
+async function removeRoleUpdateGate() {
+  await controlPool.query('DROP TRIGGER IF EXISTS validation_member_role_update_gate ON "member"');
+  await controlPool.query('DROP FUNCTION IF EXISTS validation_hold_member_role_update()');
 }
 
 async function testMutationWinsBeforeRevocation() {
@@ -413,9 +498,116 @@ async function testRevocationWinsBeforeMutation() {
   }
 }
 
+async function readMemberRole(memberId) {
+  const result = await controlPool.query(
+    'SELECT role FROM "member" WHERE id = $1',
+    [memberId],
+  );
+  return result.rows[0]?.role ?? null;
+}
+
+async function testMutationWinsBeforeRoleChange() {
+  process.stdout.write('[e2e] starting update-first role-change ordering\\n');
+  const actor = await signUp('RoleWriteWinner');
+  const workspace = await seedWorkspace(actor.userId, 'editor', 'role-write-winner');
+  const owner = await signUp('RoleWriteOwner');
+  await addMemberToWorkspace(owner.userId, workspace, 'owner');
+  await installUpdateGate();
+
+  const blocker = await blockerPool.connect();
+  let blockerLockHeld = false;
+  let actionPromise;
+  let roleChangePromise;
+  try {
+    await blocker.query('SELECT pg_advisory_lock($1, $2)', lockKey);
+    blockerLockHeld = true;
+
+    actionPromise = submit(actor.page, workspace, 'Committed before role change');
+    await waitForActivity('server-actions-reference', '%UPDATE%documents%');
+
+    roleChangePromise = updateMemberRoleViaBetterAuth(
+      owner,
+      workspace,
+      workspace.memberId,
+      'member',
+    );
+    await waitForActivity('server-actions-reference', '%UPDATE%member%');
+
+    const unlockResult = await blocker.query(
+      'SELECT pg_advisory_unlock($1, $2) AS unlocked',
+      lockKey,
+    );
+    blockerLockHeld = false;
+    assert.equal(unlockResult.rows[0].unlocked, true);
+
+    await actionPromise;
+    await roleChangePromise;
+    process.stdout.write('[e2e] update-first role-change ordering completed\\n');
+    assert.equal(await readTitle(workspace.documentId), 'Committed before role change');
+    assert.equal(await readMemberRole(workspace.memberId), 'member');
+  } finally {
+    if (blockerLockHeld) {
+      try { await blocker.query('SELECT pg_advisory_unlock($1, $2)', lockKey); } catch {}
+    }
+    await Promise.allSettled([actionPromise, roleChangePromise].filter(Boolean));
+    blocker.release();
+    await removeUpdateGate();
+  }
+}
+
+async function testRoleChangeWinsBeforeMutation() {
+  process.stdout.write('[e2e] starting role-change-first ordering\\n');
+  const actor = await signUp('RoleChangeWinner');
+  const workspace = await seedWorkspace(actor.userId, 'editor', 'role-change-winner');
+  const owner = await signUp('RoleChangeOwner');
+  await addMemberToWorkspace(owner.userId, workspace, 'owner');
+  await installRoleUpdateGate();
+
+  const blocker = await blockerPool.connect();
+  let blockerLockHeld = false;
+  let actionPromise;
+  let roleChangePromise;
+  try {
+    await blocker.query('SELECT pg_advisory_lock($1, $2)', roleLockKey);
+    blockerLockHeld = true;
+
+    roleChangePromise = updateMemberRoleViaBetterAuth(
+      owner,
+      workspace,
+      workspace.memberId,
+      'member',
+    );
+    await waitForActivity('server-actions-reference', '%UPDATE%member%');
+
+    actionPromise = submit(actor.page, workspace, 'Must not be written after role change');
+    await waitForActivity('server-actions-reference', '%FOR UPDATE%');
+
+    const unlockResult = await blocker.query(
+      'SELECT pg_advisory_unlock($1, $2) AS unlocked',
+      roleLockKey,
+    );
+    blockerLockHeld = false;
+    assert.equal(unlockResult.rows[0].unlocked, true);
+
+    await roleChangePromise;
+    await actionPromise;
+    process.stdout.write('[e2e] role-change-first ordering completed\\n');
+    assert.equal(await readTitle(workspace.documentId), 'Original role-change-winner');
+    assert.equal(await readMemberRole(workspace.memberId), 'member');
+  } finally {
+    if (blockerLockHeld) {
+      try { await blocker.query('SELECT pg_advisory_unlock($1, $2)', roleLockKey); } catch {}
+    }
+    await Promise.allSettled([roleChangePromise, actionPromise].filter(Boolean));
+    blocker.release();
+    await removeRoleUpdateGate();
+  }
+}
+
 async function cleanup() {
   try { await removeUpdateGate(); } catch {}
   try { await removeDeleteGate(); } catch {}
+  try { await removeRoleUpdateGate(); } catch {}
   if (created.members.length) await controlPool.query('DELETE FROM "member" WHERE id = ANY($1::text[])', [created.members]);
   if (created.documents.length) await controlPool.query('DELETE FROM documents WHERE id = ANY($1::text[])', [created.documents]);
   if (created.organizations.length) await controlPool.query('DELETE FROM "organization" WHERE id = ANY($1::text[])', [created.organizations]);
@@ -433,9 +625,12 @@ try {
   process.stdout.write('[e2e] Next.js is ready; running Better Auth and database scenarios\\n');
   await testMembershipUniquenessConstraint();
   await testDatabaseTitleConstraint();
+  await testDatabaseUnicodeTitleBoundary();
   await testBasicAuthorization();
   await testMutationWinsBeforeRevocation();
   await testRevocationWinsBeforeMutation();
+  await testMutationWinsBeforeRoleChange();
+  await testRoleChangeWinsBeforeMutation();
   report = {
     status: 'passed',
     checks: [
@@ -448,9 +643,13 @@ try {
       'Cross-tenant and read-only denials share the same public message',
       'PostgreSQL rejects duplicate membership rows for the same user and organization',
       'PostgreSQL enforces the document title length check',
+      'PostgreSQL title constraint counts Unicode code points consistently',
       'SELECT FOR UPDATE holds the membership row while an update is in flight',
       'Better Auth member removal waits until an authorized document update commits',
       'A committed Better Auth member removal is observed before a later mutation',
+      'Better Auth updateMemberRole waits until an authorized document update commits',
+      'A committed Better Auth role change is observed before a later mutation',
+      'Anonymous Server Action requests are rejected through the running Next.js app',
     ],
     users: created.users.length,
     postgres: (await controlPool.query('SHOW server_version')).rows[0].server_version,
