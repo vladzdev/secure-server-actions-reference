@@ -15,7 +15,10 @@ export const auth = betterAuth({
   // built-in sensitive-endpoint limits.
   rateLimit: {
     customRules: process.env.AUTH_E2E_TESTS === '1'
-      ? { '/sign-up/email': false }
+      ? {
+          '/sign-up/email': false,
+          '/api/auth/sign-up/email': false,
+        }
       : {},
   },
   database: drizzleAdapter(db, {
