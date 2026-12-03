@@ -27,7 +27,7 @@ export function DocumentForm() {
       </label>
       <label>
         New title
-        <input name="title" required maxLength={120} />
+        <input name="title" required />
       </label>
       <button type="submit" disabled={pending}>
         {pending ? 'Saving…' : 'Update document'}
