@@ -32,3 +32,15 @@ test('unknown, empty, and null role values deny by default', () => {
     assert.equal(hasDocumentPermission(value, 'update'), false);
   }
 });
+
+test('prototype property names never grant permissions or throw', () => {
+  for (const role of ['constructor', 'toString', 'valueOf', '__proto__']) {
+    assert.doesNotThrow(() => hasDocumentPermission(role, 'update'));
+    assert.equal(hasDocumentPermission(role, 'update'), false);
+  }
+});
+
+test('malformed role arrays fail closed', () => {
+  assert.equal(hasDocumentPermission([null, 42, 'member'], 'update'), false);
+  assert.equal(hasDocumentPermission([null, 42, 'editor'], 'update'), true);
+});
