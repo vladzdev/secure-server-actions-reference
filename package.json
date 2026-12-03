@@ -7,7 +7,7 @@
   },
   "scripts": {
     "test": "node --experimental-sqlite --test tests/*.test.mjs",
-    "check:js": "node --check src/server/update-document-command.mjs && node --check src/lib/auth/document-permissions.mjs && node --check tests/sqlite-repository.mjs && node --check tests/fixtures.mjs && node --check tests/update-document.test.mjs && node --check tests/document-permissions.test.mjs",
+    "check:js": "node --check src/server/update-document-command.mjs && node --check src/lib/auth/document-permissions.mjs && node --check tests/sqlite-repository.mjs && node --check tests/fixtures.mjs && node --check tests/update-document.test.mjs && node --check tests/document-permissions.test.mjs && node --check scripts/apply-custom-schema.mjs && node --check scripts/postgres-next-e2e.mjs",
     "dev": "next dev",
     "build": "next build",
     "db:generate": "drizzle-kit generate",
