@@ -37,6 +37,7 @@ jobs:
       DATABASE_URL: postgres://postgres:postgres@postgres:5432/secure_actions
       BETTER_AUTH_SECRET: secure-actions-validation-secret-2026-12-02-long-enough-for-better-auth
       BETTER_AUTH_URL: http://127.0.0.1:3000
+      AUTH_E2E_TESTS: "1"
       NEXT_TELEMETRY_DISABLED: "1"
     steps:
       - name: Check out repository
